@@ -24,8 +24,8 @@ FEEDS = {
         ("Google DeepMind", "https://deepmind.google/blog/rss.xml"),
         ("Wired IA", "https://www.wired.com/feed/tag/ai/latest/rss"),
         ("TechCrunch", "https://techcrunch.com/feed/"),
-        ("Numerama", "https://www.numerama.com/feed/"),            # à vérifier
-        ("Korben", "https://korben.info/feed"),                    # à vérifier
+        ("Numerama", "https://www.numerama.com/feed/"),
+        ("Korben", "https://korben.info/feed"),
     ],
     "Business & Idées": [
         ("Product Hunt", "https://www.producthunt.com/feed"),
@@ -42,7 +42,7 @@ FEEDS = {
     "Monde": [
         ("France 24", "https://www.france24.com/fr/rss"),
         ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
-        ("Le Monde", "https://www.lemonde.fr/rss/une.xml"),        # à vérifier
+        ("Le Monde", "https://www.lemonde.fr/rss/une.xml"),
     ],
     "Santé": [
         ("OMS (WHO)", "https://www.who.int/rss-feeds/news-english.xml"),
@@ -50,23 +50,24 @@ FEEDS = {
     ],
     "Science": [
         ("ScienceDaily", "https://www.sciencedaily.com/rss/all.xml"),
-        ("Futura Sciences", "https://www.futura-sciences.com/rss/actualites.xml"),  # à vérifier
+        ("Futura Sciences", "https://www.futura-sciences.com/rss/actualites.xml"),
     ],
     "Livres": [
         ("The Guardian Books", "https://www.theguardian.com/books/rss"),
-        ("Literary Hub", "https://lithub.com/feed/"),              # à vérifier
+        ("Literary Hub", "https://lithub.com/feed/"),
     ],
     "Productivité": [
-        ("Farnam Street", "https://fs.blog/feed/"),                # à vérifier
-        ("Lifehacker", "https://lifehacker.com/feed/rss"),         # à vérifier
-        ("Ness Labs", "https://nesslabs.com/feed"),                # à vérifier
-        ("Cal Newport", "https://calnewport.com/feed/"),           # à vérifier
+        ("Farnam Street", "https://fs.blog/feed/"),
+        ("Lifehacker", "https://lifehacker.com/feed/rss"),
+        ("Ness Labs", "https://nesslabs.com/feed"),
+        ("Cal Newport", "https://calnewport.com/feed/"),
     ],
 }
 
 ARTICLES_PAR_SOURCE = 8   # combien d'articles garder par source
 MAX_JOURS = 30            # ignorer les articles plus vieux que 30 jours
-LONGUEUR_RESUME = 220     # taille max du petit résumé (en caractères)
+LONGUEUR_RESUME = 200     # taille max du petit résumé (en caractères)
+NB_A_LA_UNE = 3           # nombre d'articles dans "À la une"
 
 
 def nettoyer(texte: str) -> str:
@@ -103,6 +104,7 @@ def lire_flux():
                         "titre": nettoyer(e.get("title", "Sans titre")),
                         "lien": e.get("link", "#"),
                         "source": nom,
+                        "categorie": categorie,
                         "date": date_article(e),
                         "resume": nettoyer(e.get("summary", "")),
                     })
@@ -117,103 +119,204 @@ def lire_flux():
     return resultat
 
 
-def carte(a) -> str:
+# ---------------------------------------------------------------------------
+# 2. L'APPARENCE : le style est dans CSS, le comportement dans JS.
+# ---------------------------------------------------------------------------
+CSS = """
+:root {
+  --bg:#fafaf8; --fg:#0f2a1c; --doux:#5b7566; --vert:#0b6b3a; --vert-clair:#e3f7e9;
+  --carte:#ffffff; --bord:#e6ebe6; --ombre:0 1px 2px rgba(15,42,28,.04), 0 8px 24px rgba(15,42,28,.05);
+  --serif:"Iowan Old Style","Palatino Linotype",Georgia,"Times New Roman",serif;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0b1410; --fg:#e8f1ea; --doux:#97ad9f; --vert:#5fd38d; --vert-clair:#10281b;
+    --carte:#111d17; --bord:#1e2f25; --ombre:0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+  }
+}
+* { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
+body {
+  margin:0; font-family:var(--sans); color:var(--fg); background:var(--bg);
+  background-image:radial-gradient(900px 500px at 100% -10%, var(--vert-clair), transparent 70%);
+  background-repeat:no-repeat; line-height:1.5;
+}
+a { color:inherit; }
+.conteneur { max-width:1120px; margin:auto; padding:0 24px; }
+
+/* Barre du haut */
+.nav { display:flex; align-items:center; justify-content:space-between; padding:22px 0; }
+.logo { font-family:var(--serif); font-weight:700; font-size:1.25rem; display:flex; align-items:center; gap:10px; text-decoration:none; }
+.logo::before { content:""; width:14px; height:14px; border-radius:50%; background:var(--vert); }
+.nav-liens { display:flex; gap:26px; font-size:.9rem; }
+.nav-liens a { text-decoration:none; color:var(--doux); }
+.nav-liens a:hover { color:var(--vert); }
+.bouton { border:1px solid var(--vert); color:var(--vert); border-radius:999px; padding:8px 20px;
+          font-size:.9rem; text-decoration:none; background:transparent; }
+.bouton:hover { background:var(--vert); color:var(--bg); }
+@media (max-width:720px) { .nav-liens { display:none; } }
+
+/* Grand titre */
+.hero { padding:56px 0 28px; }
+.hero h1 { font-family:var(--serif); font-weight:400; font-size:clamp(2.6rem, 7vw, 5rem);
+           line-height:1.02; letter-spacing:-.02em; margin:0 0 18px; }
+.hero h1 em { color:var(--vert); font-style:italic; }
+.hero p { color:var(--doux); max-width:520px; margin:0 0 6px; font-size:1.05rem; }
+.maj { font-size:.82rem; color:var(--doux); }
+
+/* Recherche et onglets */
+.outils { position:sticky; top:0; z-index:10; padding:14px 0 12px;
+          background:linear-gradient(var(--bg) 75%, transparent); backdrop-filter:blur(6px); }
+#recherche { width:100%; padding:14px 20px; border:1px solid var(--bord); border-radius:999px;
+             background:var(--carte); color:var(--fg); font-size:1rem; box-shadow:var(--ombre); }
+#recherche:focus { outline:2px solid var(--vert); outline-offset:2px; }
+.onglets { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+.onglet { border:1px solid var(--bord); background:var(--carte); color:var(--fg); padding:7px 16px;
+          border-radius:999px; cursor:pointer; font-size:.88rem; font-family:inherit; }
+.onglet:hover { border-color:var(--vert); }
+.onglet[aria-pressed="true"] { background:var(--vert); border-color:var(--vert); color:var(--bg); }
+.onglet:focus-visible { outline:2px solid var(--vert); outline-offset:2px; }
+
+/* Sections et cartes */
+main { padding-bottom:64px; }
+h2 { font-family:var(--serif); font-weight:400; font-size:1.7rem; margin:44px 0 16px; letter-spacing:-.01em; }
+h2 em { color:var(--vert); }
+.grille { display:grid; grid-template-columns:repeat(auto-fill,minmax(290px,1fr)); gap:16px; }
+.carte { background:var(--carte); border:1px solid var(--bord); border-radius:22px; padding:20px 22px;
+         box-shadow:var(--ombre); display:flex; flex-direction:column; transition:transform .15s, border-color .15s; }
+.carte:hover { transform:translateY(-2px); border-color:var(--vert); }
+.meta { display:flex; justify-content:space-between; gap:10px; font-size:.76rem; color:var(--doux); margin-bottom:10px; }
+.meta b { color:var(--vert); font-weight:600; }
+.carte h3 { font-family:var(--serif); font-weight:600; font-size:1.12rem; line-height:1.3; margin:0 0 8px; }
+.carte h3 a { text-decoration:none; }
+.carte h3 a:hover { color:var(--vert); }
+.carte p { margin:0 0 14px; color:var(--doux); font-size:.9rem; }
+.lire { margin-top:auto; font-size:.84rem; color:var(--vert); text-decoration:none; font-weight:600; }
+.lire:hover { text-decoration:underline; }
+.une .carte { background:linear-gradient(160deg, var(--carte), var(--vert-clair)); }
+.une .carte h3 { font-size:1.3rem; }
+.cache { display:none !important; }
+.vide { color:var(--doux); }
+footer { border-top:1px solid var(--bord); padding:28px 0 48px; color:var(--doux); font-size:.85rem; }
+"""
+
+JS = """
+let categorie = "Tout";
+const champ = document.getElementById("recherche");
+const sections = document.querySelectorAll("[data-cat]");
+const boutons = document.querySelectorAll(".onglet");
+const une = document.getElementById("une");
+
+function filtrer() {
+  const mot = champ.value.trim().toLowerCase();
+  sections.forEach(s => {
+    const bonneCat = categorie === "Tout" || s.dataset.cat === categorie;
+    let visibles = 0;
+    s.querySelectorAll(".carte").forEach(c => {
+      const ok = bonneCat && (!mot || c.textContent.toLowerCase().includes(mot));
+      c.classList.toggle("cache", !ok);
+      if (ok) visibles++;
+    });
+    s.classList.toggle("cache", visibles === 0);
+  });
+  if (une) une.classList.toggle("cache", categorie !== "Tout" || mot !== "");
+}
+boutons.forEach(b => b.addEventListener("click", () => {
+  boutons.forEach(x => x.setAttribute("aria-pressed", "false"));
+  b.setAttribute("aria-pressed", "true");
+  categorie = b.dataset.onglet;
+  filtrer();
+}));
+champ.addEventListener("input", filtrer);
+"""
+
+
+def carte(a, avec_categorie=False) -> str:
     date = a["date"].strftime("%d/%m/%Y") if a["date"] else ""
+    etiquette = html.escape(a["categorie"]) if avec_categorie else html.escape(a["source"])
+    source = f' · {html.escape(a["source"])}' if avec_categorie else ""
     resume = f'<p>{html.escape(a["resume"])}</p>' if a["resume"] else ""
+    lien = html.escape(a["lien"], quote=True)
     return (
         '<article class="carte">'
-        f'<div class="meta"><span>{html.escape(a["source"])}</span><span>{date}</span></div>'
-        f'<h3><a href="{html.escape(a["lien"], quote=True)}" target="_blank" rel="noopener noreferrer">'
-        f'{html.escape(a["titre"])}</a></h3>{resume}</article>'
+        f'<div class="meta"><span><b>{etiquette}</b>{source}</span><span>{date}</span></div>'
+        f'<h3><a href="{lien}" target="_blank" rel="noopener noreferrer">{html.escape(a["titre"])}</a></h3>'
+        f'{resume}'
+        f'<a class="lire" href="{lien}" target="_blank" rel="noopener noreferrer">Lire l\'article →</a>'
+        '</article>'
     )
 
 
 def generer_html(donnees) -> str:
     maintenant = datetime.now(timezone.utc).strftime("%d/%m/%Y à %H:%M UTC")
-    onglets = ['<button class="onglet actif" data-cat="Tout">Tout</button>']
+    toutes = [a for arts in donnees.values() for a in arts]
+    nb_sources = sum(len(s) for s in FEEDS.values())
+
+    # "À la une" : les articles les plus récents, toutes catégories confondues
+    vieux = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    recents = sorted([a for a in toutes if a["date"]], key=lambda a: a["date"] or vieux, reverse=True)
+    une = ""
+    if recents:
+        cartes_une = "".join(carte(a, avec_categorie=True) for a in recents[:NB_A_LA_UNE])
+        une = f'<section id="une" class="une"><h2>À la <em>une</em></h2><div class="grille">{cartes_une}</div></section>'
+
+    onglets = ['<button class="onglet" data-onglet="Tout" aria-pressed="true">Tout</button>']
     sections = []
-    for i, (cat, arts) in enumerate(donnees.items()):
-        onglets.append(f'<button class="onglet" data-cat="{html.escape(cat, quote=True)}">{html.escape(cat)}</button>')
-        cartes = "".join(carte(a) for a in arts) or "<p class='vide'>Aucun article pour l'instant.</p>"
+    for cat, arts in donnees.items():
+        c = html.escape(cat, quote=True)
+        onglets.append(f'<button class="onglet" data-onglet="{c}" aria-pressed="false">{html.escape(cat)}</button>')
+        cartes = "".join(carte(a) for a in arts) or "<p class='vide'>Aucun article récent pour l'instant.</p>"
         sections.append(
-            f'<section class="cat" data-cat="{html.escape(cat, quote=True)}">'
-            f"<h2>{html.escape(cat)}</h2><div class='grille'>{cartes}</div></section>"
+            f'<section data-cat="{c}"><h2>{html.escape(cat)}</h2><div class="grille">{cartes}</div></section>'
         )
-    return f"""<!DOCTYPE html>
+
+    page = """<!DOCTYPE html>
 <html lang="fr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Ma Veille</title>
-<style>
-  :root {{ --bg:#f6f7f9; --fg:#1c2330; --carte:#fff; --accent:#2563eb; --gris:#6b7280; --bord:#e5e7eb; }}
-  @media (prefers-color-scheme: dark) {{
-    :root {{ --bg:#10141c; --fg:#e6e9ef; --carte:#1a2030; --accent:#7aa2ff; --gris:#9aa3b2; --bord:#2a3246; }}
-  }}
-  * {{ box-sizing:border-box; }}
-  body {{ margin:0; font-family:system-ui,sans-serif; background:var(--bg); color:var(--fg); }}
-  header {{ padding:20px 16px 8px; max-width:1100px; margin:auto; }}
-  header h1 {{ margin:0 0 4px; font-size:1.6rem; }}
-  header small {{ color:var(--gris); }}
-  .barre {{ max-width:1100px; margin:auto; padding:8px 16px; position:sticky; top:0; background:var(--bg); z-index:5; }}
-  #recherche {{ width:100%; padding:10px 12px; border:1px solid var(--bord); border-radius:8px;
-               background:var(--carte); color:var(--fg); font-size:1rem; margin-bottom:8px; }}
-  .onglets {{ display:flex; gap:6px; flex-wrap:wrap; }}
-  .onglet {{ border:1px solid var(--bord); background:var(--carte); color:var(--fg);
-            padding:6px 12px; border-radius:999px; cursor:pointer; font-size:.9rem; }}
-  .onglet.actif {{ background:var(--accent); border-color:var(--accent); color:#fff; }}
-  main {{ max-width:1100px; margin:auto; padding:0 16px 40px; }}
-  h2 {{ margin:24px 0 10px; font-size:1.2rem; }}
-  .grille {{ display:grid; grid-template-columns:repeat(auto-fill,minmax(280px,1fr)); gap:12px; }}
-  .carte {{ background:var(--carte); border:1px solid var(--bord); border-radius:10px; padding:12px 14px; }}
-  .carte h3 {{ margin:6px 0; font-size:1rem; line-height:1.3; }}
-  .carte a {{ color:var(--fg); text-decoration:none; }}
-  .carte a:hover {{ color:var(--accent); text-decoration:underline; }}
-  .carte p {{ margin:0; color:var(--gris); font-size:.88rem; line-height:1.4; }}
-  .meta {{ display:flex; justify-content:space-between; font-size:.75rem; color:var(--accent); }}
-  .cache {{ display:none; }}
-  .vide {{ color:var(--gris); }}
-</style>
+<meta name="color-scheme" content="light dark">
+<title>Veille. — l'actualité qui compte</title>
+<style>__CSS__</style>
 </head>
 <body>
-<header>
-  <h1>📰 Ma Veille</h1>
-  <small>Mis à jour le {maintenant}</small>
-</header>
-<div class="barre">
-  <input id="recherche" type="search" placeholder="Rechercher un mot (IA, santé, startup...)">
-  <div class="onglets">{''.join(onglets)}</div>
-</div>
-<main>{''.join(sections)}</main>
-<script>
-  let categorie = "Tout";
-  const cartes = document.querySelectorAll(".carte");
-  const sections = document.querySelectorAll(".cat");
-  const champ = document.getElementById("recherche");
+<div class="conteneur">
+  <nav class="nav">
+    <a class="logo" href="#">Veille.</a>
+    <div class="nav-liens"><a href="#une">À la une</a><a href="#recherche">Rechercher</a></div>
+    <a class="bouton" href="#haut-categories">Thèmes</a>
+  </nav>
 
-  function filtrer() {{
-    const mot = champ.value.trim().toLowerCase();
-    sections.forEach(s => {{
-      const bonneCat = categorie === "Tout" || s.dataset.cat === categorie;
-      let visibles = 0;
-      s.querySelectorAll(".carte").forEach(c => {{
-        const ok = bonneCat && (!mot || c.textContent.toLowerCase().includes(mot));
-        c.classList.toggle("cache", !ok);
-        if (ok) visibles++;
-      }});
-      s.classList.toggle("cache", visibles === 0);
-    }});
-  }}
-  document.querySelectorAll(".onglet").forEach(b => b.addEventListener("click", () => {{
-    document.querySelectorAll(".onglet").forEach(x => x.classList.remove("actif"));
-    b.classList.add("actif");
-    categorie = b.dataset.cat;
-    filtrer();
-  }}));
-  champ.addEventListener("input", filtrer);
-</script>
+  <header class="hero">
+    <h1>Reste informé,<br>chaque <em>jour.</em></h1>
+    <p>Tech, business, Afrique, santé, livres, productivité : tout au même endroit, mis à jour automatiquement.</p>
+    <span class="maj">__NB_ARTICLES__ articles · __NB_SOURCES__ sources · mis à jour le __DATE__</span>
+  </header>
+
+  <div class="outils" id="haut-categories">
+    <input id="recherche" type="search" placeholder="Rechercher un mot : IA, santé, startup…" aria-label="Rechercher">
+    <div class="onglets">__ONGLETS__</div>
+  </div>
+
+  <main>
+    __UNE__
+    __SECTIONS__
+  </main>
+  <footer>Veille. · fabriquée avec des flux RSS gratuits · chaque article renvoie vers son site d'origine.</footer>
+</div>
+<script>__JS__</script>
 </body>
 </html>"""
+    return (page
+            .replace("__CSS__", CSS)
+            .replace("__JS__", JS)
+            .replace("__NB_ARTICLES__", str(len(toutes)))
+            .replace("__NB_SOURCES__", str(nb_sources))
+            .replace("__DATE__", maintenant)
+            .replace("__ONGLETS__", "".join(onglets))
+            .replace("__UNE__", une)
+            .replace("__SECTIONS__", "".join(sections)))
 
 
 if __name__ == "__main__":
