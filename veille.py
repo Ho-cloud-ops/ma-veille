@@ -7,7 +7,7 @@ Résultat : index.html (à ouvrir dans le navigateur ou à publier sur GitHub Pa
 import html
 import re
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from time import mktime
 
 import feedparser
@@ -20,37 +20,52 @@ import feedparser
 FEEDS = {
     "Tech & IA": [
         ("Hacker News", "https://hnrss.org/frontpage"),
+        ("OpenAI", "https://openai.com/news/rss.xml"),
+        ("Google DeepMind", "https://deepmind.google/blog/rss.xml"),
+        ("Wired IA", "https://www.wired.com/feed/tag/ai/latest/rss"),
         ("TechCrunch", "https://techcrunch.com/feed/"),
-        ("The Verge", "https://www.theverge.com/rss/index.xml"),
+        ("Numerama", "https://www.numerama.com/feed/"),            # à vérifier
+        ("Korben", "https://korben.info/feed"),                    # à vérifier
     ],
-    "Business & Startups": [
-        ("BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml"),
+    "Business & Idées": [
         ("Product Hunt", "https://www.producthunt.com/feed"),
+        ("Show HN (projets)", "https://hnrss.org/show"),
+        ("BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml"),
+    ],
+    "Afrique & Togo": [
+        ("TechCabal", "https://techcabal.com/feed"),
+        ("Togo First", "https://www.togofirst.com/en/rss-en"),
+        ("iciLome", "https://icilome.com/feed"),
+        ("Jeune Afrique", "https://www.jeuneafrique.com/feed/"),
+        ("RFI Afrique", "https://www.rfi.fr/fr/afrique/rss"),
     ],
     "Monde": [
         ("France 24", "https://www.france24.com/fr/rss"),
         ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml"),
-    ],
-    "Afrique": [
-        ("RFI Afrique", "https://www.rfi.fr/fr/afrique/rss"),
+        ("Le Monde", "https://www.lemonde.fr/rss/une.xml"),        # à vérifier
     ],
     "Santé": [
-        ("BBC Health", "https://feeds.bbci.co.uk/news/health/rss.xml"),
         ("OMS (WHO)", "https://www.who.int/rss-feeds/news-english.xml"),
+        ("BBC Health", "https://feeds.bbci.co.uk/news/health/rss.xml"),
     ],
     "Science": [
         ("ScienceDaily", "https://www.sciencedaily.com/rss/all.xml"),
+        ("Futura Sciences", "https://www.futura-sciences.com/rss/actualites.xml"),  # à vérifier
     ],
     "Livres": [
         ("The Guardian Books", "https://www.theguardian.com/books/rss"),
+        ("Literary Hub", "https://lithub.com/feed/"),              # à vérifier
     ],
     "Productivité": [
-        ("James Clear", "https://jamesclear.com/feed"),
-        ("Zen Habits", "https://zenhabits.net/feed/"),
+        ("Farnam Street", "https://fs.blog/feed/"),                # à vérifier
+        ("Lifehacker", "https://lifehacker.com/feed/rss"),         # à vérifier
+        ("Ness Labs", "https://nesslabs.com/feed"),                # à vérifier
+        ("Cal Newport", "https://calnewport.com/feed/"),           # à vérifier
     ],
 }
 
 ARTICLES_PAR_SOURCE = 8   # combien d'articles garder par source
+MAX_JOURS = 30            # ignorer les articles plus vieux que 30 jours
 LONGUEUR_RESUME = 220     # taille max du petit résumé (en caractères)
 
 
@@ -95,13 +110,15 @@ def lire_flux():
             except Exception as err:  # une source en panne ne doit pas tout casser
                 print(f"  ERREUR {nom}: {err}", file=sys.stderr)
         vieux = datetime(1970, 1, 1, tzinfo=timezone.utc)
+        limite = datetime.now(timezone.utc) - timedelta(days=MAX_JOURS)
+        articles = [a for a in articles if a["date"] is None or a["date"] >= limite]
         articles.sort(key=lambda a: a["date"] or vieux, reverse=True)
         resultat[categorie] = articles
     return resultat
 
 
 def carte(a) -> str:
-    date = a["date"].strftime("%d/%m %H:%M") if a["date"] else ""
+    date = a["date"].strftime("%d/%m/%Y") if a["date"] else ""
     resume = f'<p>{html.escape(a["resume"])}</p>' if a["resume"] else ""
     return (
         '<article class="carte">'
