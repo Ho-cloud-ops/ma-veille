@@ -5,8 +5,11 @@ Usage :  python veille.py
 Résultat : index.html (à ouvrir dans le navigateur ou à publier sur GitHub Pages)
 """
 import html
+import json
 import re
 import sys
+import urllib.parse
+import urllib.request
 from datetime import datetime, timedelta, timezone
 from time import mktime
 
@@ -69,6 +72,124 @@ MAX_JOURS = 30            # ignorer les articles plus vieux que 30 jours
 LONGUEUR_RESUME = 200     # taille max du petit résumé (en caractères)
 NB_A_LA_UNE = 3           # nombre d'articles dans "À la une"
 
+# ---------------------------------------------------------------------------
+# 2. UN SUJET À APPRENDRE CHAQUE JOUR
+#    Le programme en choisit un par jour, dans l'ordre de cette liste, puis
+#    recommence au début quand elle est finie. Ajoute les tiens à la fin !
+#    Format : (titre affiché, titre de la page Wikipédia, domaine,
+#              mini-défi de 15 minutes, recherche pour les vidéos)
+# ---------------------------------------------------------------------------
+SUJETS = [
+    ("L'apprentissage automatique", "Apprentissage automatique", "IA & Data",
+     "Explique avec tes mots la différence entre « apprendre par exemples » et « suivre des règles écrites à la main ».",
+     "machine learning expliqué simplement"),
+    ("Les réseaux de neurones", "Réseau de neurones artificiels", "IA & Data",
+     "Dessine un mini réseau : 3 entrées, 2 neurones cachés, 1 sortie. Que fait chaque flèche ?",
+     "réseau de neurones expliqué simplement"),
+    ("Le théorème de Bayes", "Théorème de Bayes", "IA & Data",
+     "Un test détecte 99 % des malades mais se trompe sur 5 % des sains. Cherche pourquoi un test positif ne veut pas dire « malade à 99 % ».",
+     "théorème de Bayes expliqué"),
+    ("La régression linéaire", "Régression linéaire", "IA & Data",
+     "Prends 5 points (surface, prix) et trace à la main une droite qui passe « au mieux » au milieu.",
+     "régression linéaire expliquée simplement"),
+    ("Le big data", "Big data", "IA & Data",
+     "Cite 3 données qu'une application de livraison collecte sur toi, et à quoi elles peuvent servir.",
+     "big data expliqué simplement"),
+    ("L'entrepôt de données", "Entrepôt de données", "IA & Data",
+     "Imagine l'entrepôt de données d'un marché de Lomé : quelles tables (produits, ventes, clients) créerais-tu ?",
+     "data warehouse expliqué"),
+    ("Le langage SQL", "Structured Query Language", "Code",
+     "Écris la requête qui donne les 3 produits les plus vendus d'une table « ventes ».",
+     "SQL pour débutants"),
+    ("Git et le versionnage", "Git", "Code",
+     "Crée un dépôt vide, fais 2 commits et regarde l'historique avec git log.",
+     "git pour débutants"),
+    ("Les API", "Interface de programmation", "Code",
+     "Ouvre dans ton navigateur l'adresse d'une API publique et observe la réponse en JSON.",
+     "api rest expliqué simplement"),
+    ("Python, le langage", "Python (langage)", "Code",
+     "Écris une fonction qui prend une liste de notes et renvoie la moyenne.",
+     "python astuces débutant"),
+    ("La complexité des algorithmes", "Algorithme", "Code",
+     "Compare : chercher un nom dans une liste non triée et dans une liste triée. Lequel est plus rapide, et pourquoi ?",
+     "algorithme expliqué simplement"),
+    ("La cryptographie", "Cryptographie", "Sécurité",
+     "Chiffre un mot avec le code de César (décalage de 3), puis demande à un ami de le déchiffrer.",
+     "cryptographie expliquée simplement"),
+    ("La sécurité informatique", "Sécurité des systèmes d'information", "Sécurité",
+     "Vérifie que tes comptes importants ont un mot de passe unique et une double authentification.",
+     "cybersécurité bonnes pratiques"),
+    ("La blockchain", "Blockchain", "Tech",
+     "Explique en 3 phrases à quoi sert un registre que personne ne peut modifier en secret.",
+     "blockchain expliquée simplement"),
+    ("L'informatique en nuage", "Informatique en nuage", "Tech",
+     "Liste 3 services « dans le nuage » que tu utilises déjà sans y penser.",
+     "cloud computing expliqué"),
+    ("L'Internet des objets", "Internet des objets", "Tech",
+     "Imagine un capteur bon marché qui aiderait un agriculteur togolais. Que mesure-t-il ?",
+     "internet des objets expliqué"),
+    ("L'éthique de l'IA", "Éthique de l'intelligence artificielle", "IA & Data",
+     "Trouve un exemple où une IA pourrait être injuste envers un groupe de personnes, et comment l'éviter.",
+     "éthique intelligence artificielle"),
+    ("Le traitement automatique des langues", "Traitement automatique des langues", "IA & Data",
+     "Réfléchis : pourquoi est-ce plus difficile pour une IA de comprendre l'éwé ou le kabyè que l'anglais ?",
+     "traitement automatique du langage"),
+    ("L'intérêt composé", "Intérêt composé", "Argent",
+     "Calcule ce que deviennent 100 000 FCFA placés à 5 % par an pendant 10 ans.",
+     "intérêt composé expliqué"),
+    ("Le principe de Pareto (80/20)", "Principe de Pareto", "Business",
+     "Dans ta semaine, trouve les 20 % d'activités qui te donnent 80 % de tes résultats.",
+     "principe de pareto 80/20"),
+    ("Le modèle d'affaires", "Modèle d'affaires", "Business",
+     "Décris en 5 lignes le modèle d'affaires de ton app de veille : qui paie, pour quoi ?",
+     "business model canvas expliqué"),
+    ("La microfinance", "Microfinance", "Argent",
+     "Cherche comment fonctionne un prêt de microfinance et qui peut en bénéficier près de chez toi.",
+     "microfinance expliquée"),
+    ("L'étude de marché", "Étude de marché", "Business",
+     "Pose 3 questions à 3 personnes sur un produit que tu imagines. Note ce qui t'a surpris.",
+     "étude de marché comment faire"),
+    ("Le test A/B", "Test A/B", "Business",
+     "Imagine deux titres pour ta revue. Comment saurais-tu lequel donne le plus de clics ?",
+     "test AB expliqué"),
+    ("Le design thinking", "Design thinking", "Business",
+     "Choisis un petit problème du quotidien et liste 5 solutions possibles, même folles.",
+     "design thinking expliqué"),
+    ("L'économie circulaire", "Économie circulaire", "Monde",
+     "Trouve un déchet de ton quotidien qui pourrait devenir la matière première d'un petit commerce.",
+     "économie circulaire expliquée"),
+    ("L'agriculture de précision", "Agriculture de précision", "Monde",
+     "Cherche un exemple où des données (météo, sol) aident à mieux cultiver. Comment l'adapter en Afrique ?",
+     "agriculture de précision"),
+    ("L'énergie solaire", "Énergie solaire", "Monde",
+     "Estime combien d'ampoules et de téléphones un petit panneau solaire peut alimenter.",
+     "énergie solaire expliquée"),
+    ("Le paludisme", "Paludisme", "Santé",
+     "Liste 3 gestes de prévention et cherche lequel est le plus efficace selon l'OMS.",
+     "paludisme prévention"),
+    ("Le sommeil", "Sommeil", "Santé",
+     "Note ton heure de coucher et de lever pendant 3 jours. Que remarques-tu ?",
+     "sommeil comment mieux dormir"),
+    ("La technique Pomodoro", "Technique Pomodoro", "Productivité",
+     "Travaille 25 minutes sans téléphone, puis 5 minutes de pause. Combien de cycles as-tu tenus ?",
+     "technique pomodoro"),
+    ("Les biais cognitifs", "Biais cognitif", "Esprit",
+     "Pense à une décision récente : quel biais a pu t'influencer ?",
+     "biais cognitifs exemples"),
+    ("La théorie des jeux", "Théorie des jeux", "Esprit",
+     "Cherche le « dilemme du prisonnier » et explique pourquoi coopérer est parfois risqué.",
+     "théorie des jeux dilemme du prisonnier"),
+    ("L'inflation", "Inflation", "Argent",
+     "Compare le prix d'un produit que tu achètes souvent il y a 5 ans et aujourd'hui.",
+     "inflation expliquée simplement"),
+    ("La statistique", "Statistique", "IA & Data",
+     "Sur 5 notes de ton choix, calcule la moyenne, la médiane et dis laquelle représente le mieux le groupe.",
+     "statistiques pour débutants"),
+]
+
+USER_AGENT = "MaVeille/1.0 (veille personnelle; GitHub Pages)"
+WIKI = "https://fr.wikipedia.org"
+
 
 def nettoyer(texte: str) -> str:
     """Enlève les balises HTML et raccourcit le texte."""
@@ -120,7 +241,95 @@ def lire_flux():
 
 
 # ---------------------------------------------------------------------------
-# 2. L'APPARENCE : le style est dans CSS, le comportement dans JS.
+# 3. WIKIPÉDIA : résumé du sujet du jour + contenus du jour (gratuit, sans clé)
+# ---------------------------------------------------------------------------
+def couper(texte: str, n: int) -> str:
+    texte = re.sub(r"\s+", " ", texte or "").strip()
+    if len(texte) <= n:
+        return texte
+    return texte[:n].rsplit(" ", 1)[0] + "…"
+
+
+def http_json(url: str):
+    """Télécharge une adresse et renvoie le JSON. Wikipédia demande un User-Agent."""
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        return json.load(r)
+
+
+def infos_page(p: dict) -> dict:
+    """Extrait titre, texte, lien et image d'une page Wikipédia (format 'résumé')."""
+    titre = (p.get("normalizedtitle") or (p.get("titles") or {}).get("normalized")
+             or (p.get("title") or "").replace("_", " "))
+    return {
+        "titre": titre,
+        "description": p.get("description") or "",
+        "texte": couper(p.get("extract", ""), 320),
+        "url": ((p.get("content_urls") or {}).get("desktop") or {}).get("page")
+               or f"{WIKI}/wiki/{urllib.parse.quote(titre.replace(' ', '_'))}",
+        "image": (p.get("thumbnail") or {}).get("source", ""),
+    }
+
+
+def resume_wikipedia(titre: str):
+    """Résumé d'une page Wikipédia (ou None si introuvable)."""
+    url = f"{WIKI}/api/rest_v1/page/summary/{urllib.parse.quote(titre.replace(' ', '_'), safe='')}"
+    try:
+        return infos_page(http_json(url))
+    except Exception as err:
+        print(f"  (Wikipédia : pas de résumé pour « {titre} ») {err}", file=sys.stderr)
+        return None
+
+
+def sujet_du_jour(jour=None) -> dict:
+    """Choisit le sujet à apprendre aujourd'hui (le même toute la journée)."""
+    jour = jour or datetime.now(timezone.utc).date()
+    affiche, titre_wiki, domaine, defi, video = SUJETS[jour.toordinal() % len(SUJETS)]
+    wiki = resume_wikipedia(titre_wiki) or {}
+    return {
+        "titre": affiche,
+        "domaine": domaine,
+        "defi": defi,
+        "texte": couper(wiki.get("texte", ""), 520),
+        "image": wiki.get("image", ""),
+        "wiki_url": wiki.get("url") or f"{WIKI}/wiki/{urllib.parse.quote(titre_wiki.replace(' ', '_'))}",
+        "video_url": "https://www.youtube.com/results?search_query=" + urllib.parse.quote(video),
+        "numero": jour.toordinal() % len(SUJETS) + 1,
+    }
+
+
+def wiki_du_jour(jour=None) -> list:
+    """Quelques sujets différents chaque jour : article du jour, ce jour-là, les plus lus."""
+    jour = jour or datetime.now(timezone.utc)
+    try:
+        d = http_json(f"{WIKI}/api/rest_v1/feed/featured/{jour:%Y/%m/%d}")
+    except Exception as err:
+        print(f"  (Wikipédia du jour indisponible) {err}", file=sys.stderr)
+        return []
+    cartes = []
+    if d.get("tfa"):
+        c = infos_page(d["tfa"])
+        c["etiquette"] = "Article du jour"
+        cartes.append(c)
+    for ev in (d.get("onthisday") or [])[:3]:
+        pages = ev.get("pages") or []
+        if not pages:
+            continue
+        c = infos_page(pages[0])
+        c["etiquette"] = f"Ce jour-là · {ev.get('year', '')}".strip(" ·")
+        c["texte"] = couper(ev.get("text", "") or c["texte"], 260)
+        cartes.append(c)
+    lus = [a for a in ((d.get("mostread") or {}).get("articles") or [])
+           if ":" not in (a.get("title") or "") and "Accueil" not in (a.get("title") or "")]
+    for rang, a in enumerate(lus[:3], start=1):
+        c = infos_page(a)
+        c["etiquette"] = f"Le plus consulté · n°{rang}"
+        cartes.append(c)
+    return cartes
+
+
+# ---------------------------------------------------------------------------
+# 4. L'APPARENCE : le style est dans CSS, le comportement dans JS.
 # ---------------------------------------------------------------------------
 CSS = """
 :root {
@@ -196,6 +405,26 @@ h2 em { color:var(--vert); }
 .lire:hover { text-decoration:underline; }
 .une .carte { background:linear-gradient(160deg, var(--carte), var(--vert-clair)); }
 .une .carte h3 { font-size:1.3rem; }
+
+/* Sujet du jour */
+.apprendre { display:grid; grid-template-columns:1.4fr 1fr; gap:24px; background:var(--vert); color:#f3fbf5;
+             border-radius:28px; padding:34px; box-shadow:var(--ombre); }
+@media (prefers-color-scheme: dark) { .apprendre { background:#0f3a24; } }
+@media (max-width:760px) { .apprendre { grid-template-columns:1fr; padding:24px; } }
+.apprendre .etiquette { font-size:.78rem; letter-spacing:.08em; text-transform:uppercase; opacity:.8; }
+.apprendre h3 { font-family:var(--serif); font-weight:400; font-size:clamp(1.9rem,4vw,2.8rem); line-height:1.08;
+                margin:8px 0 14px; letter-spacing:-.01em; }
+.apprendre p { margin:0 0 18px; opacity:.92; max-width:560px; }
+.apprendre .liens { display:flex; gap:10px; flex-wrap:wrap; }
+.apprendre .liens a { border:1px solid rgba(255,255,255,.55); color:#fff; border-radius:999px; padding:8px 18px;
+                      font-size:.88rem; text-decoration:none; }
+.apprendre .liens a:hover { background:#fff; color:var(--vert); }
+.defi { background:rgba(255,255,255,.12); border-radius:20px; padding:20px 22px; align-self:start; }
+.defi b { display:block; font-family:var(--serif); font-size:1.15rem; font-weight:600; margin-bottom:6px; }
+.defi span { font-size:.95rem; opacity:.95; }
+.carte img { width:100%; height:140px; object-fit:cover; border-radius:14px; margin-bottom:12px; }
+.carte .desc { color:var(--vert); font-size:.8rem; margin:-4px 0 8px; }
+.note { color:var(--doux); font-size:.8rem; margin:10px 2px 0; }
 .cache { display:none !important; }
 .vide { color:var(--doux); }
 footer { border-top:1px solid var(--bord); padding:28px 0 48px; color:var(--doux); font-size:.85rem; }
@@ -206,7 +435,7 @@ let categorie = "Tout";
 const champ = document.getElementById("recherche");
 const sections = document.querySelectorAll("[data-cat]");
 const boutons = document.querySelectorAll(".onglet");
-const une = document.getElementById("une");
+const une = document.getElementById("du-jour");
 
 function filtrer() {
   const mot = champ.value.trim().toLowerCase();
@@ -248,7 +477,53 @@ def carte(a, avec_categorie=False) -> str:
     )
 
 
-def generer_html(donnees) -> str:
+def bloc_apprendre(s) -> str:
+    """Grande carte verte : le sujet à apprendre aujourd'hui."""
+    if not s:
+        return ""
+    e = html.escape
+    texte = f"<p>{e(s['texte'])}</p>" if s["texte"] else ""
+    return (
+        '<section id="apprendre"><h2>À apprendre <em>aujourd\'hui</em></h2>'
+        '<div class="apprendre"><div>'
+        f'<span class="etiquette">{e(s["domaine"])} · sujet n°{s["numero"]}</span>'
+        f'<h3>{e(s["titre"])}</h3>{texte}'
+        '<div class="liens">'
+        f'<a href="{e(s["wiki_url"], quote=True)}" target="_blank" rel="noopener noreferrer">Lire sur Wikipédia →</a>'
+        f'<a href="{e(s["video_url"], quote=True)}" target="_blank" rel="noopener noreferrer">Voir des vidéos →</a>'
+        '</div></div>'
+        f'<div class="defi"><b>Mini-défi · 15 minutes</b><span>{e(s["defi"])}</span></div>'
+        '</div></section>'
+    )
+
+
+def carte_wiki(c) -> str:
+    e = html.escape
+    image = f'<img src="{e(c["image"], quote=True)}" alt="" loading="lazy" onerror="this.remove()">' if c.get("image") else ""
+    desc = f'<div class="desc">{e(c["description"])}</div>' if c.get("description") else ""
+    texte = f'<p>{e(c["texte"])}</p>' if c.get("texte") else ""
+    lien = e(c["url"], quote=True)
+    return (
+        f'<article class="carte">{image}'
+        f'<div class="meta"><span><b>{e(c["etiquette"])}</b></span></div>'
+        f'<h3><a href="{lien}" target="_blank" rel="noopener noreferrer">{e(c["titre"])}</a></h3>'
+        f'{desc}{texte}'
+        f'<a class="lire" href="{lien}" target="_blank" rel="noopener noreferrer">Lire sur Wikipédia →</a>'
+        '</article>'
+    )
+
+
+def bloc_wiki(cartes) -> str:
+    if not cartes:
+        return ""
+    return (
+        '<section id="wikipedia"><h2>Wikipédia <em>du jour</em></h2>'
+        f'<div class="grille">{"".join(carte_wiki(c) for c in cartes)}</div>'
+        '<p class="note">Textes issus de Wikipédia, disponibles sous licence CC BY-SA.</p></section>'
+    )
+
+
+def generer_html(donnees, apprendre=None, wiki=None) -> str:
     maintenant = datetime.now(timezone.utc).strftime("%d/%m/%Y à %H:%M UTC")
     toutes = [a for arts in donnees.values() for a in arts]
     nb_sources = sum(len(s) for s in FEEDS.values())
@@ -260,6 +535,9 @@ def generer_html(donnees) -> str:
     if recents:
         cartes_une = "".join(carte(a, avec_categorie=True) for a in recents[:NB_A_LA_UNE])
         une = f'<section id="une" class="une"><h2>À la <em>une</em></h2><div class="grille">{cartes_une}</div></section>'
+    # Tout ce qui est "du jour" est regroupé (et caché quand on choisit un thème)
+    du_jour = f'<div id="du-jour">{bloc_apprendre(apprendre)}{bloc_wiki(wiki)}{une}</div>'
+    une = du_jour
 
     onglets = ['<button class="onglet" data-onglet="Tout" aria-pressed="true">Tout</button>']
     sections = []
@@ -284,7 +562,7 @@ def generer_html(donnees) -> str:
 <div class="conteneur">
   <nav class="nav">
     <a class="logo" href="#">Veille.</a>
-    <div class="nav-liens"><a href="#une">À la une</a><a href="#recherche">Rechercher</a></div>
+    <div class="nav-liens"><a href="#apprendre">Apprendre</a><a href="#wikipedia">Wikipédia</a><a href="#une">À la une</a><a href="#recherche">Rechercher</a></div>
     <a class="bouton" href="#haut-categories">Thèmes</a>
   </nav>
 
@@ -303,7 +581,7 @@ def generer_html(donnees) -> str:
     __UNE__
     __SECTIONS__
   </main>
-  <footer>Veille. · fabriquée avec des flux RSS gratuits · chaque article renvoie vers son site d'origine.</footer>
+  <footer>Veille. · fabriquée avec des flux RSS gratuits et Wikipédia · chaque article renvoie vers son site d'origine.</footer>
 </div>
 <script>__JS__</script>
 </body>
@@ -323,6 +601,10 @@ if __name__ == "__main__":
     print("Lecture des flux...")
     donnees = lire_flux()
     total = sum(len(v) for v in donnees.values())
+    print("Sujet du jour et Wikipédia...")
+    sujet = sujet_du_jour()
+    wiki = wiki_du_jour()
+    print(f"  sujet : {sujet['titre']} · {len(wiki)} cartes Wikipédia")
     with open("index.html", "w", encoding="utf-8") as f:
-        f.write(generer_html(donnees))
+        f.write(generer_html(donnees, sujet, wiki))
     print(f"Terminé : {total} articles écrits dans index.html")
