@@ -30,6 +30,21 @@ FEEDS = {
         ("Numerama", "https://www.numerama.com/feed/"),
         ("Korben", "https://korben.info/feed"),
     ],
+    "Data & IA (pro)": [
+        ("KDnuggets", "https://www.kdnuggets.com/tag/artificial-intelligence/feed"),
+        ("Towards Data Science", "https://towardsdatascience.com/feed"),
+        ("Analytics Vidhya", "https://www.analyticsvidhya.com/feed"),
+        ("DataCamp", "https://www.datacamp.com/blog/rss.xml"),                 # à vérifier
+        ("IEEE Spectrum IA", "https://spectrum.ieee.org/feeds/topic/artificial-intelligence.rss"),
+    ],
+    "Ingénierie": [
+        ("Engineering.com", "https://www.engineering.com/feed/"),
+        ("IEEE Spectrum Robotique", "https://spectrum.ieee.org/feeds/topic/robotics.rss"),
+        ("Frontiers Mech. Eng.", "https://www.frontiersin.org/journals/mechanical-engineering/rss"),
+        ("Interesting Engineering", "https://interestingengineering.com/feed"),  # à vérifier
+        ("MIT News · Mécanique", "https://news.mit.edu/rss/topic/mechanical-engineering"),  # à vérifier
+        ("Hackaday", "https://hackaday.com/blog/feed/"),                        # à vérifier
+    ],
     "Business & Idées": [
         ("Product Hunt", "https://www.producthunt.com/feed"),
         ("Show HN (projets)", "https://hnrss.org/show"),
@@ -41,6 +56,15 @@ FEEDS = {
         ("iciLome", "https://icilome.com/feed"),
         ("Jeune Afrique", "https://www.jeuneafrique.com/feed/"),
         ("RFI Afrique", "https://www.rfi.fr/fr/afrique/rss"),
+    ],
+    # Pas de flux officiel trouvé pour le Togo AI Lab : on utilise Google Actualités,
+    # qui crée un flux RSS pour n'importe quelle recherche (à vérifier).
+    "Togo IA & Data": [
+        ("Google Actualités · Togo AI Lab",
+         "https://news.google.com/rss/search?q=%22Togo+AI+Lab%22+OR+%22Togo+Data+Lab%22&hl=fr&gl=FR&ceid=FR:fr"),
+        ("Google Actualités · IA au Togo",
+         "https://news.google.com/rss/search?q=intelligence+artificielle+Togo&hl=fr&gl=FR&ceid=FR:fr"),
+        ("AfriqueITNews", "https://afriqueitnews.com/feed/"),                  # à vérifier
     ],
     "Monde": [
         ("France 24", "https://www.france24.com/fr/rss"),
@@ -54,6 +78,12 @@ FEEDS = {
     "Science": [
         ("ScienceDaily", "https://www.sciencedaily.com/rss/all.xml"),
         ("Futura Sciences", "https://www.futura-sciences.com/rss/actualites.xml"),
+    ],
+    "Énergie & Climat": [
+        ("Carbon Brief", "https://www.carbonbrief.org/feed/"),                 # à vérifier
+    ],
+    "Agriculture": [
+        ("AgFunder News", "https://agfundernews.com/feed"),                    # à vérifier
     ],
     "Livres": [
         ("The Guardian Books", "https://www.theguardian.com/books/rss"),
@@ -71,6 +101,11 @@ ARTICLES_PAR_SOURCE = 8   # combien d'articles garder par source
 MAX_JOURS = 30            # ignorer les articles plus vieux que 30 jours
 LONGUEUR_RESUME = 200     # taille max du petit résumé (en caractères)
 NB_A_LA_UNE = 3           # nombre d'articles dans "À la une"
+
+# Sources déjà en français : elles n'ont pas de bouton "Traduire".
+# Si tu ajoutes une source française, ajoute son nom ici.
+SOURCES_FR = {"Numerama", "Korben", "France 24", "Le Monde", "RFI Afrique", "iciLome",
+              "Jeune Afrique", "Futura Sciences", "AfriqueITNews"}
 
 # ---------------------------------------------------------------------------
 # 2. UN SUJET À APPRENDRE CHAQUE JOUR
@@ -226,6 +261,7 @@ def lire_flux():
                         "lien": e.get("link", "#"),
                         "source": nom,
                         "categorie": categorie,
+                        "langue": "fr" if (nom in SOURCES_FR or nom.startswith("Google Actualités")) else "en",
                         "date": date_article(e),
                         "resume": nettoyer(e.get("summary", "")),
                     })
@@ -301,29 +337,54 @@ def sujet_du_jour(jour=None) -> dict:
 def wiki_du_jour(jour=None) -> list:
     """Quelques sujets différents chaque jour : article du jour, ce jour-là, les plus lus."""
     jour = jour or datetime.now(timezone.utc)
-    try:
-        d = http_json(f"{WIKI}/api/rest_v1/feed/featured/{jour:%Y/%m/%d}")
-    except Exception as err:
-        print(f"  (Wikipédia du jour indisponible) {err}", file=sys.stderr)
+
+    def flux(j):
+        try:
+            return http_json(f"{WIKI}/api/rest_v1/feed/featured/{j:%Y/%m/%d}")
+        except Exception as err:
+            print(f"  (Wikipédia du jour indisponible pour {j:%d/%m}) {err}", file=sys.stderr)
+            return {}
+
+    d = flux(jour)
+    hier = flux(jour - timedelta(days=1)) if not (d.get("mostread") or {}).get("articles") else {}
+    if not d and not hier:
         return []
     cartes = []
+
+    # 1. Dans l'actualité (récent) — si Wikipédia en publie pour cette langue
+    for item in (d.get("news") or hier.get("news") or [])[:2]:
+        liens = item.get("links") or []
+        if not liens:
+            continue
+        c = infos_page(liens[0])
+        c["etiquette"] = "Dans l'actualité"
+        c["texte"] = couper(re.sub(r"<[^>]+>", "", html.unescape(item.get("story", ""))), 260) or c["texte"]
+        cartes.append(c)
+
+    # 2. L'article mis en avant aujourd'hui
     if d.get("tfa"):
         c = infos_page(d["tfa"])
         c["etiquette"] = "Article du jour"
         cartes.append(c)
-    for ev in (d.get("onthisday") or [])[:3]:
-        pages = ev.get("pages") or []
-        if not pages:
-            continue
-        c = infos_page(pages[0])
-        c["etiquette"] = f"Ce jour-là · {ev.get('year', '')}".strip(" ·")
-        c["texte"] = couper(ev.get("text", "") or c["texte"], 260)
-        cartes.append(c)
-    lus = [a for a in ((d.get("mostread") or {}).get("articles") or [])
-           if ":" not in (a.get("title") or "") and "Accueil" not in (a.get("title") or "")]
-    for rang, a in enumerate(lus[:3], start=1):
+
+    # 3. Les pages les plus lues hier : ce qui intéresse les gens en ce moment
+    ignore = ("Liste", "Décès", "Portail", "Wikipédia", "Accueil", "Spécial")
+    lus = [a for a in ((d.get("mostread") or hier.get("mostread") or {}).get("articles") or [])
+           if ":" not in (a.get("title") or "")
+           and not (a.get("title") or "").startswith(ignore)
+           and not (a.get("title") or "").replace("_", "").isdigit()]
+    for rang, a in enumerate(lus[:4], start=1):
         c = infos_page(a)
-        c["etiquette"] = f"Le plus consulté · n°{rang}"
+        c["etiquette"] = f"Très lu en ce moment · n°{rang}"
+        cartes.append(c)
+
+    # 4. Un seul clin d'œil historique, le plus récent possible
+    evenements = sorted((e for e in (d.get("onthisday") or []) if e.get("pages")),
+                        key=lambda e: e.get("year") or 0, reverse=True)
+    for ev in evenements[:1]:
+        c = infos_page(ev["pages"][0])
+        c["etiquette"] = f"Il y a longtemps · {ev.get('year', '')}".strip(" ·")
+        c["texte"] = couper(ev.get("text", "") or c["texte"], 260)
         cartes.append(c)
     return cartes
 
@@ -403,6 +464,22 @@ h2 em { color:var(--vert); }
 .carte p { margin:0 0 14px; color:var(--doux); font-size:.9rem; }
 .lire { margin-top:auto; font-size:.84rem; color:var(--vert); text-decoration:none; font-weight:600; }
 .lire:hover { text-decoration:underline; }
+.actions { margin-top:auto; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.traduire { border:1px solid var(--bord); background:transparent; color:var(--doux); border-radius:999px;
+            padding:5px 12px; font-size:.78rem; cursor:pointer; font-family:inherit; }
+.traduire:hover { border-color:var(--vert); color:var(--vert); }
+.traduire:disabled { opacity:.6; cursor:wait; }
+
+/* Menu Thèmes */
+.menu-wrap { position:relative; }
+.menu { position:absolute; right:0; top:calc(100% + 10px); z-index:40; min-width:230px; max-height:70vh; overflow:auto;
+        background:var(--carte); border:1px solid var(--bord); border-radius:18px; padding:8px; box-shadow:var(--ombre); }
+.menu[hidden] { display:none; }
+.menu button { display:block; width:100%; text-align:left; background:transparent; border:0; color:var(--fg);
+               font:inherit; font-size:.92rem; padding:9px 14px; border-radius:12px; cursor:pointer; }
+.menu button:hover, .menu button:focus-visible { background:var(--vert-clair); outline:none; }
+.menu button[aria-pressed="true"] { color:var(--vert); font-weight:700; }
+main { scroll-margin-top:150px; }
 .une .carte { background:linear-gradient(160deg, var(--carte), var(--vert-clair)); }
 .une .carte h3 { font-size:1.3rem; }
 
@@ -434,8 +511,20 @@ JS = """
 let categorie = "Tout";
 const champ = document.getElementById("recherche");
 const sections = document.querySelectorAll("[data-cat]");
-const boutons = document.querySelectorAll(".onglet");
 const une = document.getElementById("du-jour");
+
+const menu = document.getElementById("menu-themes");
+const btnThemes = document.getElementById("btn-themes");
+
+function fermerMenu() { menu.hidden = true; btnThemes.setAttribute("aria-expanded", "false"); }
+
+function choisir(cat, defiler) {
+  categorie = cat;
+  document.querySelectorAll("[data-onglet]").forEach(b =>
+    b.setAttribute("aria-pressed", b.dataset.onglet === cat ? "true" : "false"));
+  filtrer();
+  if (defiler) document.getElementById("resultats").scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 function filtrer() {
   const mot = champ.value.trim().toLowerCase();
@@ -451,13 +540,69 @@ function filtrer() {
   });
   if (une) une.classList.toggle("cache", categorie !== "Tout" || mot !== "");
 }
-boutons.forEach(b => b.addEventListener("click", () => {
-  boutons.forEach(x => x.setAttribute("aria-pressed", "false"));
-  b.setAttribute("aria-pressed", "true");
-  categorie = b.dataset.onglet;
-  filtrer();
+// Onglets et menu Thèmes : même fonction pour les deux
+document.querySelectorAll("[data-onglet]").forEach(b => b.addEventListener("click", () => {
+  choisir(b.dataset.onglet, b.closest(".menu") !== null);
+  fermerMenu();
 }));
 champ.addEventListener("input", filtrer);
+
+// Ouvrir / fermer le menu Thèmes
+btnThemes.addEventListener("click", e => {
+  e.stopPropagation();
+  const ouvert = menu.hidden;
+  menu.hidden = !ouvert;
+  btnThemes.setAttribute("aria-expanded", String(ouvert));
+});
+document.addEventListener("click", e => { if (!menu.contains(e.target)) fermerMenu(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") fermerMenu(); });
+
+// Les liens du haut (Apprendre, Wikipédia, À la une) fonctionnent même si un thème est choisi
+document.querySelectorAll(".nav-liens a").forEach(a => a.addEventListener("click", () => {
+  if (categorie !== "Tout" || champ.value) { champ.value = ""; choisir("Tout", false); }
+}));
+
+// Traduction anglais -> français
+async function traduireCarte(btn) {
+  const carte = btn.closest(".carte");
+  const titre = carte.querySelector("h3 a");
+  const resume = carte.querySelector("p");
+  const original = "🌐 Traduire en français";
+
+  if (carte.dataset.fr === "1") {               // revenir à l'anglais
+    titre.textContent = carte.dataset.titreEn;
+    if (resume) resume.textContent = carte.dataset.resumeEn;
+    carte.dataset.fr = "0"; btn.textContent = original;
+    return;
+  }
+  const secours = () => window.open(
+    "https://translate.google.com/translate?sl=auto&tl=fr&u=" + encodeURIComponent(btn.dataset.url),
+    "_blank", "noopener");
+
+  if (!("Translator" in self)) { secours(); return; }   // navigateur sans traducteur intégré
+  btn.disabled = true;
+  try {
+    const options = { sourceLanguage: "en", targetLanguage: "fr" };
+    if ((await Translator.availability(options)) === "unavailable") throw new Error("indisponible");
+    btn.textContent = "Traduction…";
+    const traducteur = await Translator.create({
+      ...options,
+      monitor(m) { m.addEventListener("downloadprogress", e =>
+        btn.textContent = "Téléchargement du modèle " + Math.round(e.loaded * 100) + " %"); }
+    });
+    carte.dataset.titreEn = titre.textContent;
+    carte.dataset.resumeEn = resume ? resume.textContent : "";
+    titre.textContent = await traducteur.translate(titre.textContent);
+    if (resume && resume.textContent) resume.textContent = await traducteur.translate(resume.textContent);
+    carte.dataset.fr = "1"; btn.textContent = "↩ Voir l'original";
+  } catch (err) {
+    btn.textContent = original; secours();
+  } finally { btn.disabled = false; }
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest(".traduire");
+  if (b) traduireCarte(b);
+});
 """
 
 
@@ -467,12 +612,17 @@ def carte(a, avec_categorie=False) -> str:
     source = f' · {html.escape(a["source"])}' if avec_categorie else ""
     resume = f'<p>{html.escape(a["resume"])}</p>' if a["resume"] else ""
     lien = html.escape(a["lien"], quote=True)
+    # Bouton de traduction seulement pour les articles en anglais
+    traduire = (f'<button class="traduire" type="button" data-url="{lien}">🌐 Traduire en français</button>'
+                if a.get("langue") == "en" else "")
     return (
         '<article class="carte">'
         f'<div class="meta"><span><b>{etiquette}</b>{source}</span><span>{date}</span></div>'
         f'<h3><a href="{lien}" target="_blank" rel="noopener noreferrer">{html.escape(a["titre"])}</a></h3>'
         f'{resume}'
+        '<div class="actions">'
         f'<a class="lire" href="{lien}" target="_blank" rel="noopener noreferrer">Lire l\'article →</a>'
+        f'{traduire}</div>'
         '</article>'
     )
 
@@ -540,10 +690,12 @@ def generer_html(donnees, apprendre=None, wiki=None) -> str:
     une = du_jour
 
     onglets = ['<button class="onglet" data-onglet="Tout" aria-pressed="true">Tout</button>']
+    menu = ['<button type="button" data-onglet="Tout" aria-pressed="true">Tout</button>']
     sections = []
     for cat, arts in donnees.items():
         c = html.escape(cat, quote=True)
         onglets.append(f'<button class="onglet" data-onglet="{c}" aria-pressed="false">{html.escape(cat)}</button>')
+        menu.append(f'<button type="button" data-onglet="{c}" aria-pressed="false">{html.escape(cat)}</button>')
         cartes = "".join(carte(a) for a in arts) or "<p class='vide'>Aucun article récent pour l'instant.</p>"
         sections.append(
             f'<section data-cat="{c}"><h2>{html.escape(cat)}</h2><div class="grille">{cartes}</div></section>'
@@ -563,7 +715,10 @@ def generer_html(donnees, apprendre=None, wiki=None) -> str:
   <nav class="nav">
     <a class="logo" href="#">Veille.</a>
     <div class="nav-liens"><a href="#apprendre">Apprendre</a><a href="#wikipedia">Wikipédia</a><a href="#une">À la une</a><a href="#recherche">Rechercher</a></div>
-    <a class="bouton" href="#haut-categories">Thèmes</a>
+    <div class="menu-wrap">
+      <button class="bouton" id="btn-themes" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="menu-themes">Thèmes ▾</button>
+      <div class="menu" id="menu-themes" hidden>__MENU__</div>
+    </div>
   </nav>
 
   <header class="hero">
@@ -572,12 +727,12 @@ def generer_html(donnees, apprendre=None, wiki=None) -> str:
     <span class="maj">__NB_ARTICLES__ articles · __NB_SOURCES__ sources · mis à jour le __DATE__</span>
   </header>
 
-  <div class="outils" id="haut-categories">
+  <div class="outils">
     <input id="recherche" type="search" placeholder="Rechercher un mot : IA, santé, startup…" aria-label="Rechercher">
     <div class="onglets">__ONGLETS__</div>
   </div>
 
-  <main>
+  <main id="resultats">
     __UNE__
     __SECTIONS__
   </main>
@@ -593,6 +748,7 @@ def generer_html(donnees, apprendre=None, wiki=None) -> str:
             .replace("__NB_SOURCES__", str(nb_sources))
             .replace("__DATE__", maintenant)
             .replace("__ONGLETS__", "".join(onglets))
+            .replace("__MENU__", "".join(menu))
             .replace("__UNE__", une)
             .replace("__SECTIONS__", "".join(sections)))
 
